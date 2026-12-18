@@ -1,0 +1,97 @@
+--information:フォント位置補正 ver4.1 (自動・アンカー補正) by m4ya
+--track@glyph_h:グリフ高さ(%),0,150,88,0.1
+--track@scale:補正倍率(%),0,300,100,1
+--check@use_glyph:グリフ実測を使う,1
+--check@oy_mode:旧方式(oyで移動),0
+--check@old_mode:旧方式(基準ascent),0
+--track@ref:基準ascent(%),50,150,88,0.1
+--check@use_manual:手動補正を使う,0
+--track@manual:手動補正(%),-100,100,0,0.1
+--check@debug:デバッグ表示,0
+
+-- ver4: アンカーポイント（中心座標 obj.cy）自体を補正する。
+--
+-- 問題の本質:
+-- フォントによってはグリフの上下中心がオブジェクト枠の中心より
+-- 上にあるため、中心座標（AEでいうアンカーポイント）がグリフ中心
+-- からずれる。obj.oy を足す旧方式は描画位置を下げるだけで、
+-- アンカーとグリフの相対位置は直らない（AutoClippingで余白を
+-- 切ると、アンカーがグリフ下端付近にあるのが見える）。
+--
+-- 符号の根拠:
+-- 画像の描画位置は (obj.x+obj.ox-obj.cx, obj.y+obj.oy-obj.cy)
+-- 基準なので、obj.cy を減らすと画像は下へ動き、基準座標
+-- （アンカー）は画像内で相対的に上へ移動する。
+-- グリフ中心は枠中心より shift px 上にあるので
+--   obj.cy = obj.cy - shift
+-- とするとアンカーがグリフ中心に一致し、見た目も shift だけ
+-- 下がる（oy方式と同じ見た目の移動＋アンカー補正）。
+--
+-- shift の幾何（文字サイズ比、正でグリフが上）:
+-- 枠の高さ = ascent+descent+lineGap。ベースラインは枠上端から
+-- ascentの位置で、枠中心より (descent+lineGap-ascent)/2 上。
+-- グリフ中心はベースラインより (glyphTop-glyphBottom)/2 上
+-- （実測OFF時はグリフ高さ/2、下端=ベースラインと仮定）。
+--   ratio = ((descent+lineGap-ascent) + (glyphTop-glyphBottom)) / 2
+-- 手動補正(%)も同じ意味: 正の値 = グリフがアンカーより上にある分。
+
+local function on(v) return v == 1 or v == true end
+
+local font = obj.getvalue("テキスト", "フォント") or ""
+local size = obj.getvalue("テキスト", "サイズ") or 100
+if type(size) ~= "number" or size <= 0 then size = 100 end
+
+local ratio = nil
+local status = "manual"
+local mod = nil
+
+if on(use_manual) then
+  ratio = manual / 100
+else
+  local ok, m0 = pcall(obj.module, "FontMetrics")
+  if not (ok and m0) then
+    status = "module-missing"
+  else
+    mod = m0
+    local ok2, m = pcall(mod.getmetrics, font)
+    if not (ok2 and type(m) == "table" and (m.found == 1 or m.found == true)) then
+      status = "font-not-found"
+    elseif on(old_mode) then
+      ratio = ref / 100 - m.ascent
+      status = "old"
+    else
+      local g
+      if on(use_glyph) and (m.glyphFound == 1 or m.glyphFound == true) then
+        g = m.glyphTop - m.glyphBottom
+      else
+        g = glyph_h / 100
+      end
+      ratio = ((m.descent + m.lineGap - m.ascent) + g) / 2
+      status = "auto"
+    end
+  end
+end
+
+if ratio == nil then
+  -- 失敗を黙って隠さない: デバッグONなら目立つ +30% 補正で知らせる
+  ratio = on(debug) and 0.30 or 0
+end
+
+local shift = size * ratio * (scale / 100)
+local cy_before = obj.cy
+if on(oy_mode) then
+  obj.oy = obj.oy + shift
+else
+  obj.cy = obj.cy - shift
+end
+
+if on(debug) then
+  local ok, m0 = pcall(obj.module, "FontMetrics")
+  if ok and m0 and m0.log then
+    pcall(m0.log, string.format(
+      "font=%s size=%s status=%s ratio=%s shift=%s mode=%s cy=%s->%s oy=%s",
+      tostring(font), tostring(size), status, tostring(ratio),
+      tostring(shift), on(oy_mode) and "oy" or "cy",
+      tostring(cy_before), tostring(obj.cy), tostring(obj.oy)))
+  end
+end

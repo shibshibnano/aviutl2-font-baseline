@@ -1,0 +1,15 @@
+# Build artifacts (release binaries are attached to GitHub Releases as zip)
+*.mod2
+*.dll
+*.lib
+*.pdb
+*.obj
+*.exp
+
+# Logs
+*.log
+FontMetrics.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
